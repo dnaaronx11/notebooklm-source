@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  # 1. API Gateway / Router (Traefik)
+  traefik:
+    image: traefik:v2.10
+    container_name: lynx-gateway
+    restart: always
+    ports:
+      - "80:80"    # HTTP Entry point
+      - "8080:8080" # Dashboard
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./gateway/traefik.yml:/etc/traefik/traefik.yml
+      - ./gateway/certs:/etc/traefik/certs # For future HTTPS
+    networks:
+      - lynxverse-net
+
+  # 2. Database (PostgreSQL)
+  postgres:
+    image: postgres:16-alpine
+    container_name: lynx-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - lynxverse-net
+
+  # 3. Message Broker / Cache (Redis)
+  redis:
+    image: redis:7-alpine
+    container_name: lynx-redis
+    restart: always
+    networks:
+      - lynxverse-net
+
+  # 4. Backend Microservices (Node.js) - Placeholder for ALL 7 services
+  auth-service:
+    build:
+      context: ./backend/auth-service
+    container_name: auth-service
+    environment:
+      REDIS_HOST: redis
+      DB_HOST: postgres
+    networks:
+      - lynxverse-net
+    labels:
+      - "traefik.http.routers.auth.rule=Host(`localhost`) && PathPrefix(`/auth`)"
+      - "traefik.http.services.auth.loadbalancer.server.port=8080"
+
+  # 5. AI Orchestration (Python/FastAPI) - The Quantum Nexus, using your RTX GPU
+  persona-engine:
+    build:
+      context: ./ai-services/persona-engine
+    container_name: persona-engine
+    runtime: nvidia # Enables GPU access on your RTX [30, 56]
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      RAG_DB_HOST: postgres
+    networks:
+      - lynxverse-net
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    labels:
+      - "traefik.http.routers.ai.rule=Host(`localhost`) && PathPrefix(`/ai`, `/holo`)"
+      - "traefik.http.services.ai.loadbalancer.server.port=8080"
+
+  # 6. Frontend (React/WebLynX Shell)
+  frontend:
+    build:
+      context: ./frontend/weblynx-shell
+    container_name: weblynx-shell
+    ports:
+      - "3000:3000" # Expose for local development access (not strictly necessary with Traefik)
+    networks:
+      - lynxverse-net
+    labels:
+      - "traefik.http.routers.frontend.rule=Host(`localhost`)"
+      - "traefik.http.services.frontend.loadbalancer.server.port=3000"
+
+  # 7. Blockchain Node (Hardhat/EVM placeholder)
+  chainlynx-node:
+    build:
+      context: ./blockchain/hardhat
+    container_name: chainlynx-node
+    ports:
+      - "8545:8545" # EVM RPC endpoint
+    networks:
+      - lynxverse-net
+    # This service runs Hardhat in detached mode, simulating your testnet [11]
+
+volumes:
+  postgres_data:
+networks:
+  lynxverse-net:
+    driver: bridge
